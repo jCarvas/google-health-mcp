@@ -15,7 +15,8 @@ for t in ("steps", "distance", "active-energy-burned", "active-minutes",
           "time-in-heart-rate-zone"):
     TIPOS[t] = "interval.start_time"
 for t in ("heart-rate", "heart-rate-variability", "oxygen-saturation",
-          "respiratory-rate-sleep-summary", "vo2-max", "run-vo2-max"):
+          "respiratory-rate-sleep-summary", "vo2-max", "run-vo2-max",
+          "weight", "height", "body-fat"):
     TIPOS[t] = "sample_time.physical_time"
 for t in ("daily-resting-heart-rate", "daily-heart-rate-variability",
           "daily-heart-rate-zones", "daily-oxygen-saturation",
@@ -76,6 +77,38 @@ def obter_dados(tipo: str, inicio: str, fim: str, page_token: str = "") -> dict:
     if r.is_error:
         return {"erro": r.status_code, "detalhe": r.text[:500]}
     return r.json()
+
+
+# só existem como totais diários -> máximo de dias por pedido
+TOTAIS = {"total-calories": 14, "floors": 90}
+
+
+def _civil(d: date) -> dict:
+    return {"date": {"year": d.year, "month": d.month, "day": d.day}}
+
+
+@mcp.tool
+def obter_totais_diarios(tipo: str, inicio: str, fim: str) -> dict:
+    """Totais por dia de total-calories ou floors, entre duas datas AAAA-MM-DD."""
+    if tipo not in TOTAIS:
+        return {"erro": f"tipo desconhecido; usa um de {sorted(TOTAIS)}"}
+    d = date.fromisoformat(inicio)
+    ultimo = date.fromisoformat(fim) + timedelta(days=1)  # limite exclusivo
+    if (ultimo - d).days > 366:
+        return {"erro": "pede no máximo um ano de cada vez"}
+    pontos = []
+    token = access_token()
+    while d < ultimo:
+        ate = min(d + timedelta(days=TOTAIS[tipo]), ultimo)
+        r = httpx.post(f"{API}/{tipo}/dataPoints:dailyRollUp", timeout=30,
+                       headers={"Authorization": f"Bearer {token}"},
+                       json={"range": {"start": _civil(d), "end": _civil(ate)},
+                             "windowSizeDays": 1})
+        if r.is_error:
+            return {"erro": r.status_code, "detalhe": r.text[:500]}
+        pontos += r.json().get("rollupDataPoints", [])
+        d = ate
+    return {"rollupDataPoints": pontos}
 
 
 if __name__ == "__main__":
